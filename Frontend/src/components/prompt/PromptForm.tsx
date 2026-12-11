@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { MIN_INSTRUCTION_CHARS } from "../../api/workbenchApi";
 import { useWorkbench } from "../../context/WorkbenchContext";
 
 const EXAMPLES = [
@@ -10,9 +11,22 @@ const EXAMPLES = [
 ];
 
 export default function PromptForm() {
-  const { documents, instruction, setInstruction, analyse, loading, error } = useWorkbench();
-  const readyCount = documents.filter((d) => d.status === "ready").length;
-  const canAnalyse = readyCount > 0 && instruction.trim() !== "" && !loading;
+  const {
+    documents,
+    instruction,
+    setInstruction,
+    analyse,
+    loading,
+    uploading,
+    error,
+  } = useWorkbench();
+  const uploadedCount = documents.filter((d) => d.status === "uploaded").length;
+  const queuedCount = documents.filter((d) => d.status === "queued").length;
+  const canAnalyse =
+    uploadedCount > 0 &&
+    instruction.trim().length >= MIN_INSTRUCTION_CHARS &&
+    !loading &&
+    !uploading;
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && canAnalyse) {
@@ -56,26 +70,47 @@ export default function PromptForm() {
 
       <div className="composer-bar">
         <div className="composer-meta">
-          {readyCount === 0 && (
-            <p className="hint">Add at least one PDF, TXT, or CSV file in the left panel to begin.</p>
-          )}
-          {readyCount === 1 && (
+          {uploadedCount === 0 && (
             <p className="hint">
-              1 document queued. Add another document to enable cross-document comparison.
+              {queuedCount > 0
+                ? `Upload your ${queuedCount} queued ${queuedCount === 1 ? "document" : "documents"} first, then run the analysis.`
+                : "Add PDF, TXT or CSV files in the left panel and upload them to begin."}
             </p>
           )}
-          {readyCount >= 2 && (
+          {uploadedCount === 1 && (
             <p className="hint">
-              {readyCount} documents queued for independent ingestion and cross-document audit.
+              1 document uploaded. Upload another to enable cross-document
+              comparison.
+            </p>
+          )}
+          {uploadedCount >= 2 && (
+            <p className="hint">
+              {uploadedCount} documents uploaded and ready for analysis.
+              {queuedCount > 0
+                ? ` ${queuedCount} more still need uploading.`
+                : ""}
             </p>
           )}
         </div>
 
-        <button type="button" className="btn-run" onClick={analyse} disabled={!canAnalyse}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <button
+          type="button"
+          className="btn-run"
+          onClick={() => void analyse()}
+          disabled={!canAnalyse}
+        >
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            aria-hidden="true"
+          >
             <polygon points="5 3 19 12 5 21 5 3" />
           </svg>
-          {loading ? "Analysing..." : "Analyse documents"}
+          {loading ? "Running analysis..." : "Run analysis"}
         </button>
       </div>
 

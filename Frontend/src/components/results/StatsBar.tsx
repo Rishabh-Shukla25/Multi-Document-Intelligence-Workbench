@@ -1,9 +1,12 @@
 import type { Finding } from "../../types";
 
 export default function StatsBar({ findings }: { findings: Finding[] }) {
-  const count = (c: Finding["category"]) => findings.filter((f) => f.category === c).length;
+  const count = (c: Finding["category"]) =>
+    findings.filter((f) => f.category === c).length;
   const facts = findings.filter((f) => f.kind === "fact").length;
-  const interpretations = findings.filter((f) => f.kind === "interpretation").length;
+  const interpretations = findings.filter(
+    (f) => f.kind === "interpretation",
+  ).length;
 
   return (
     <div className="kpi-grid">

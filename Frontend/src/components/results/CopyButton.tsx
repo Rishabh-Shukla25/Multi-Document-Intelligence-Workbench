@@ -6,7 +6,10 @@ const label = (kind: Finding["kind"]) =>
 
 const sourceText = (sources: Finding["sources"]) =>
   sources
-    .map((s) => `${s.fileName}${s.page ? ` (page ${s.page})` : ""}: "${s.quote}"`)
+    .map(
+      (s) =>
+        `${s.fileName}${s.page ? ` (page ${s.page})` : ""}${s.verified === false ? " [unverified]" : ""}: "${s.quote}"`,
+    )
     .join("; ");
 
 const cell = (value: string) => {
@@ -18,7 +21,7 @@ const toText = (findings: Finding[], comparisonRows?: ComparisonRow[]) => {
   const findingLines = findings
     .map(
       (f) =>
-        `[${f.category}] ${f.title} (${label(f.kind)})\n${f.detail}\nSources: ${sourceText(f.sources) || "none"}`
+        `[${f.category}] ${f.title} (${label(f.kind)})\n${f.detail}\nSources: ${sourceText(f.sources) || "none"}`,
     )
     .join("\n\n");
 
@@ -27,7 +30,7 @@ const toText = (findings: Finding[], comparisonRows?: ComparisonRow[]) => {
   const matrixLines = comparisonRows
     .map(
       (r) =>
-        `[comparison:${r.status}] ${r.attribute} (${label(r.kind)}) -> ${Object.values(r.values).join(" | ")}`
+        `[comparison:${r.status}] ${r.attribute} (${label(r.kind)}) -> ${Object.values(r.values).join(" | ")}`,
     )
     .join("\n");
 
@@ -37,16 +40,24 @@ const toText = (findings: Finding[], comparisonRows?: ComparisonRow[]) => {
 const toCsv = (findings: Finding[]) =>
   [
     ["Category", "Title", "Detail", "Type", "Sources"],
-    ...findings.map((f) => [f.category, f.title, f.detail, label(f.kind), sourceText(f.sources)]),
+    ...findings.map((f) => [
+      f.category,
+      f.title,
+      f.detail,
+      label(f.kind),
+      sourceText(f.sources),
+    ]),
   ]
     .map((row) => row.map(cell).join(","))
     .join("\n");
 
 const toJson = (findings: Finding[], comparisonRows?: ComparisonRow[]) =>
   JSON.stringify(
-    comparisonRows && comparisonRows.length > 0 ? { findings, comparisonRows } : findings,
+    comparisonRows && comparisonRows.length > 0
+      ? { findings, comparisonRows }
+      : findings,
     null,
-    2
+    2,
   );
 
 type Props = {
@@ -77,13 +88,25 @@ export default function CopyButton({ findings, comparisonRows }: Props) {
 
   return (
     <div className="copy-group">
-      <button type="button" className="btn-outline" onClick={() => copy(toText(findings, comparisonRows))}>
+      <button
+        type="button"
+        className="btn-outline"
+        onClick={() => copy(toText(findings, comparisonRows))}
+      >
         Copy text
       </button>
-      <button type="button" className="btn-outline" onClick={() => copy(toCsv(findings))}>
+      <button
+        type="button"
+        className="btn-outline"
+        onClick={() => copy(toCsv(findings))}
+      >
         Copy CSV
       </button>
-      <button type="button" className="btn-outline" onClick={() => copy(toJson(findings, comparisonRows))}>
+      <button
+        type="button"
+        className="btn-outline"
+        onClick={() => copy(toJson(findings, comparisonRows))}
+      >
         Copy JSON
       </button>
       {message && (

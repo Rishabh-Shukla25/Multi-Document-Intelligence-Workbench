@@ -37,7 +37,10 @@ export default function FindingsTable({ findings }: { findings: Finding[] }) {
               </td>
               <td>
                 {f.sources.map((source, i) => (
-                  <SourceBadge key={`${source.documentId}-${i}`} source={source} />
+                  <SourceBadge
+                    key={`${source.documentId}-${i}`}
+                    source={source}
+                  />
                 ))}
               </td>
             </tr>

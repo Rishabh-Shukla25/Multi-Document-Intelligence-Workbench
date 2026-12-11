@@ -1,8 +1,12 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { analyseDocuments } from "../api/workbenchApi";
+import {
+  MAX_DOCUMENTS,
+  MIN_INSTRUCTION_CHARS,
+  runAnalysis,
+  uploadDocuments,
+} from "../api/workbenchApi";
 import type { AnalysisResult, UploadedDocument } from "../types";
 import {
-  extractClientPreview,
   getFileFingerprint,
   validateDocumentFile,
 } from "../utils/documentUtils";
@@ -20,6 +24,9 @@ type WorkbenchValue = {
   removeDocument: (id: string) => void;
   clearDocuments: () => void;
   uploadNotice: string | null;
+  uploadQueued: () => Promise<void>;
+  uploading: boolean;
+  uploadError: string | null;
   instruction: string;
   setInstruction: (text: string) => void;
   result: AnalysisResult | null;
@@ -33,46 +40,67 @@ type WorkbenchValue = {
 
 const WorkbenchContext = createContext<WorkbenchValue | null>(null);
 
-function toInitialDocument(file: File): UploadedDocument {
+function toQueuedDocument(file: File): UploadedDocument {
   const error = validateDocumentFile(file);
   return {
     id: crypto.randomUUID(),
     file,
-    status: error ? "failed" : "ready",
+    status: error ? "failed" : "queued",
     error,
   };
 }
 
+const plural = (count: number, word: string) =>
+  `${count} ${word}${count === 1 ? "" : "s"}`;
+
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
   const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [activeHistoryDocNames, setActiveHistoryDocNames] = useState<string[] | null>(null);
+  const [activeHistoryDocNames, setActiveHistoryDocNames] = useState<
+    string[] | null
+  >(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const addFiles = (files: File[]) => {
-    const existingKeys = new Set(documents.map((d) => getFileFingerprint(d.file)));
+    const existingKeys = new Set(
+      documents.map((d) => getFileFingerprint(d.file)),
+    );
     const newDocs: UploadedDocument[] = [];
-    const skippedNames: string[] = [];
+    const duplicates: string[] = [];
+    let overflow = 0;
 
     for (const file of files) {
       const key = getFileFingerprint(file);
       if (existingKeys.has(key)) {
-        skippedNames.push(file.name);
+        duplicates.push(file.name);
+        continue;
+      }
+      if (documents.length + newDocs.length >= MAX_DOCUMENTS) {
+        overflow += 1;
         continue;
       }
       existingKeys.add(key);
-      newDocs.push(toInitialDocument(file));
+      newDocs.push(toQueuedDocument(file));
     }
 
-    setUploadNotice(
-      skippedNames.length > 0
-        ? `Skipped duplicate file${skippedNames.length > 1 ? "s" : ""}: ${skippedNames.join(", ")}`
-        : null
-    );
+    const notices: string[] = [];
+    if (duplicates.length > 0) {
+      notices.push(
+        `Skipped duplicate ${duplicates.length > 1 ? "files" : "file"}: ${duplicates.join(", ")}.`,
+      );
+    }
+    if (overflow > 0) {
+      notices.push(
+        `At most ${MAX_DOCUMENTS} documents are supported. Skipped ${plural(overflow, "file")}.`,
+      );
+    }
+    setUploadNotice(notices.length > 0 ? notices.join(" ") : null);
 
     if (newDocs.length === 0) return;
 
@@ -80,35 +108,15 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setResult(null);
     setActiveHistoryDocNames(null);
     setError(null);
-
-    // Enrich valid text/CSV files with preview & large-file truncation metadata asynchronously
-    for (const doc of newDocs) {
-      if (doc.status !== "ready") continue;
-      void extractClientPreview(doc.file).then((meta) => {
-        if (!meta.error && !meta.preview && meta.charCount === undefined) return;
-        setDocuments((prev) =>
-          prev.map((item) => {
-            if (item.id !== doc.id) return item;
-            if (meta.error) {
-              return { ...item, status: "failed", error: meta.error };
-            }
-            return {
-              ...item,
-              preview: meta.preview,
-              charCount: meta.charCount,
-              truncated: meta.truncated,
-            };
-          })
-        );
-      });
-    }
+    setUploadError(null);
   };
 
   const removeDocument = (id: string) => {
     setDocuments((prev) => prev.filter((d) => d.id !== id));
-    setResult(null); // old findings may cite the removed file
+    setResult(null);
     setActiveHistoryDocNames(null);
     setUploadNotice(null);
+    setUploadError(null);
   };
 
   const clearDocuments = () => {
@@ -116,6 +124,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setResult(null);
     setActiveHistoryDocNames(null);
     setUploadNotice(null);
+    setUploadError(null);
     setError(null);
   };
 
@@ -126,10 +135,36 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setError(null);
   };
 
+  const uploadQueued = async () => {
+    const queued = documents.filter((d) => d.status === "queued");
+    if (queued.length === 0) return;
+
+    setUploadError(null);
+    setUploadNotice(null);
+    setUploading(true);
+    try {
+      const updated = await uploadDocuments(queued);
+      const byId = new Map(updated.map((d) => [d.id, d]));
+      setDocuments((prev) => prev.map((d) => byId.get(d.id) ?? d));
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Upload failed. Please try again.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const analyse = async () => {
-    const ready = documents.filter((d) => d.status === "ready");
-    if (ready.length === 0 || !instruction.trim()) {
-      setError("Add at least one valid document and an instruction.");
+    const uploaded = documents.filter((d) => d.status === "uploaded");
+    if (uploaded.length === 0) {
+      setError("Upload at least one document before running the analysis.");
+      return;
+    }
+    if (instruction.trim().length < MIN_INSTRUCTION_CHARS) {
+      setError(
+        `Instruction must be at least ${MIN_INSTRUCTION_CHARS} characters.`,
+      );
       return;
     }
 
@@ -139,17 +174,26 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setLoading(true);
 
     try {
-      const next = await analyseDocuments(ready, instruction);
+      const next = await runAnalysis(uploaded, instruction);
       setResult(next);
-      const docNames = ready.map((d) => d.file.name);
+      const documentNames = uploaded.map((d) => d.file.name);
       setHistory((prev) =>
-        [{ result: next, instruction, time: new Date().toLocaleTimeString(), documentNames: docNames }, ...prev].slice(
-          0,
-          10
-        )
+        [
+          {
+            result: next,
+            instruction,
+            time: new Date().toLocaleTimeString(),
+            documentNames,
+          },
+          ...prev,
+        ].slice(0, 10),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to analyse documents. Please try again.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to analyse documents. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -163,6 +207,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
         removeDocument,
         clearDocuments,
         uploadNotice,
+        uploadQueued,
+        uploading,
+        uploadError,
         instruction,
         setInstruction,
         result,
@@ -179,9 +226,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function useWorkbench() {
   const value = useContext(WorkbenchContext);
-  if (!value) throw new Error("useWorkbench must be used inside WorkbenchProvider");
+  if (!value)
+    throw new Error("useWorkbench must be used inside WorkbenchProvider");
   return value;
 }

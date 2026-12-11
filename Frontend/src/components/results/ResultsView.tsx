@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useWorkbench } from "../../context/WorkbenchContext";
 import type { Finding } from "../../types";
-import { createSampleDocuments } from "../../utils/sampleDocuments";
 import ComparisonMatrix from "./ComparisonMatrix";
 import CopyButton from "./CopyButton";
 import FindingsTable from "./FindingsTable";
@@ -18,14 +17,9 @@ const SECTIONS: Record<Finding["category"], string> = {
 const CATEGORIES = Object.keys(SECTIONS) as Finding["category"][];
 
 export default function ResultsView() {
-  const { result, loading, activeHistoryDocNames, addFiles, setInstruction } = useWorkbench();
+  const { result, loading, activeHistoryDocNames } = useWorkbench();
   const [showTable, setShowTable] = useState(false);
   const [filter, setFilter] = useState<Finding["category"] | "all">("all");
-
-  const startDemo = (prompt: string) => {
-    addFiles(createSampleDocuments());
-    setInstruction(prompt);
-  };
 
   if (loading) {
     return (
@@ -33,7 +27,8 @@ export default function ResultsView() {
         <div className="spinner" aria-hidden="true" />
         <h2>Analysing document boundaries…</h2>
         <p className="hint">
-          Ingesting source files, aligning entities, and attaching provenance quotes.
+          Extracting facts from each document, comparing them, and verifying
+          every quote against its source.
         </p>
       </section>
     );
@@ -44,7 +39,14 @@ export default function ResultsView() {
       <section className="surface-card empty-canvas">
         <div className="empty-canvas-head">
           <div className="empty-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
               <rect x="3" y="3" width="7" height="9" rx="1.5" />
               <rect x="14" y="3" width="7" height="9" rx="1.5" />
               <path d="M3 16h18" />
@@ -54,38 +56,33 @@ export default function ResultsView() {
           <div>
             <h2>No analysis run yet</h2>
             <p className="hint">
-              Upload multiple documents from the left panel or launch a preset scenario using synthetic company records.
+              Results appear here once the documents are uploaded and analysed.
             </p>
           </div>
         </div>
 
-        <div className="scenario-grid">
-          <button
-            type="button"
-            className="scenario-card"
-            onClick={() =>
-              startDemo("Identify inconsistencies between the application form and supporting documents.")
-            }
-          >
-            <span className="scenario-title">Application vs. Supporting Filings</span>
+        <ol className="scenario-grid">
+          <li className="scenario-card">
+            <span className="scenario-title">1. Add documents</span>
             <span className="scenario-desc">
-              Detect mismatched revenue, legal name variations, and address discrepancies across 3 files.
+              Browse or drop PDF, TXT or CSV files in the left panel.
             </span>
-          </button>
-
-          <button
-            type="button"
-            className="scenario-card"
-            onClick={() =>
-              startDemo("Extract key dates, obligations, financial values, and missing information.")
-            }
-          >
-            <span className="scenario-title">Financial &amp; Compliance Extraction</span>
+          </li>
+          <li className="scenario-card">
+            <span className="scenario-title">2. Upload documents</span>
             <span className="scenario-desc">
-              Pull licence expiry dates, registration IDs, and missing audit disclosures with citations.
+              Send them to the server, which reads and stores the text of each
+              file.
             </span>
-          </button>
-        </div>
+          </li>
+          <li className="scenario-card">
+            <span className="scenario-title">3. Run analysis</span>
+            <span className="scenario-desc">
+              Describe what to compare or extract, then run the analysis for
+              sourced findings.
+            </span>
+          </li>
+        </ol>
       </section>
     );
   }
@@ -94,14 +91,21 @@ export default function ResultsView() {
     return (
       <section className="surface-card state-card">
         <h2>No findings matched</h2>
-        <p className="hint">Try a more specific instruction or upload additional documents.</p>
+        <p className="hint">
+          Try a more specific instruction or upload additional documents.
+        </p>
       </section>
     );
   }
 
-  const available = CATEGORIES.filter((c) => result.findings.some((f) => f.category === c));
-  const active = filter !== "all" && available.includes(filter) ? filter : "all";
-  const shown = result.findings.filter((f) => active === "all" || f.category === active);
+  const available = CATEGORIES.filter((c) =>
+    result.findings.some((f) => f.category === c),
+  );
+  const active =
+    filter !== "all" && available.includes(filter) ? filter : "all";
+  const shown = result.findings.filter(
+    (f) => active === "all" || f.category === active,
+  );
 
   const cards = available.map((category) => {
     const items = shown.filter((f) => f.category === category);
@@ -120,7 +124,10 @@ export default function ResultsView() {
             <p className="finding-detail">{f.detail}</p>
             <div className="finding-sources">
               {f.sources.map((source, i) => (
-                <SourceBadge key={`${source.documentId}-${i}`} source={source} />
+                <SourceBadge
+                  key={`${source.documentId}-${i}`}
+                  source={source}
+                />
               ))}
             </div>
           </article>
@@ -144,17 +151,21 @@ export default function ResultsView() {
           <div className="surface-head">
             <div>
               <h2>Individual document ingestion</h2>
-              <p className="surface-caption">Boundary-preserved summary for each uploaded file</p>
+              <p className="surface-caption">
+                Boundary-preserved summary for each uploaded file
+              </p>
             </div>
-            <span className="count-pill">{result.documentSummaries.length} files</span>
+            <span className="count-pill">
+              {result.documentSummaries.length} files
+            </span>
           </div>
           <div className="doc-summary-grid">
             {result.documentSummaries.map((doc) => (
               <article key={doc.documentId} className="doc-summary-card">
                 <div className="doc-summary-head">
                   <h3>{doc.fileName}</h3>
-                  {doc.charCount !== undefined && (
-                    <span className="count-pill">{doc.charCount.toLocaleString()} chars</span>
+                  {doc.truncated && (
+                    <span className="count-pill">Truncated</span>
                   )}
                 </div>
                 <p>{doc.summary}</p>

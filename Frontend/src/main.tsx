@@ -9,5 +9,5 @@ createRoot(document.getElementById("root")!).render(
     <WorkbenchProvider>
       <App />
     </WorkbenchProvider>
-  </StrictMode>
+  </StrictMode>,
 );

@@ -1,11 +1,14 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useWorkbench } from "../../context/WorkbenchContext";
-import { createSampleDocuments } from "../../utils/sampleDocuments";
 
 export default function UploadZone() {
-  const { addFiles, instruction, setInstruction } = useWorkbench();
+  const { documents, addFiles, uploadQueued, uploading, loading } =
+    useWorkbench();
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const queuedCount = documents.filter((d) => d.status === "queued").length;
+  const busy = uploading || loading;
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -15,16 +18,7 @@ export default function UploadZone() {
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(e.target.files ?? []));
-    e.target.value = ""; // allows picking the same file again
-  };
-
-  const loadSample = () => {
-    addFiles(createSampleDocuments());
-    if (!instruction.trim()) {
-      setInstruction(
-        "Identify inconsistencies between the application form and supporting documents."
-      );
-    }
+    e.target.value = "";
   };
 
   return (
@@ -38,24 +32,41 @@ export default function UploadZone() {
       className={dragging ? "upload-zone dragging" : "upload-zone"}
     >
       <div className="upload-icon" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
           <polyline points="17 8 12 3 7 8" />
           <line x1="12" y1="3" x2="12" y2="15" />
         </svg>
       </div>
-      <p className="upload-title">Drop files to ingest</p>
-      <p className="upload-subtitle">Max 5 MB per document</p>
+      <p className="upload-title">Drop files to add</p>
+      <p className="upload-subtitle">PDF, TXT or CSV · max 5 MB each</p>
       <div className="upload-actions">
         <button
           type="button"
-          className="btn-rail-primary upload-trigger"
+          className="btn-rail-ghost upload-trigger"
           onClick={() => inputRef.current?.click()}
+          disabled={busy}
         >
           Browse files
         </button>
-        <button type="button" className="btn-rail-ghost" onClick={loadSample}>
-          Load sample docs
+        <button
+          type="button"
+          className="btn-rail-primary"
+          onClick={() => void uploadQueued()}
+          disabled={queuedCount === 0 || busy}
+        >
+          {uploading
+            ? "Uploading..."
+            : queuedCount > 0
+              ? `Upload documents (${queuedCount})`
+              : "Upload documents"}
         </button>
       </div>
       <input

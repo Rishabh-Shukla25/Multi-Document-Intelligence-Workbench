@@ -3,6 +3,7 @@ export type Source = {
   fileName: string;
   quote: string;
   page?: number;
+  verified?: boolean;
 };
 
 export type FindingCategory =
@@ -34,8 +35,6 @@ export type DocumentSummary = {
   documentId: string;
   fileName: string;
   summary: string;
-  charCount?: number;
-  pageCount?: number;
   truncated?: boolean;
 };
 
@@ -46,12 +45,13 @@ export type AnalysisResult = {
   documentSummaries?: DocumentSummary[];
 };
 
+export type UploadStatus = "queued" | "uploaded" | "failed";
+
 export type UploadedDocument = {
   id: string;
+  serverId?: string;
   file: File;
-  status: "ready" | "failed";
+  status: UploadStatus;
   error?: string;
-  preview?: string;
-  charCount?: number;
   truncated?: boolean;
 };
